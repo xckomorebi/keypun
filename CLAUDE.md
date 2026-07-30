@@ -1,0 +1,141 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+keypun is a standalone Go daemon that replaces `xkeysnail` (a Python/X11
+key-remapping daemon, now broken and unmaintained) while reproducing its
+exact per-application conditional remapping semantics. It grabs keyboard
+input devices via evdev, looks up the focused window's `WM_CLASS` via raw
+X11 (xgb, no cgo), remaps keys according to `keymap.toml`, and re-emits
+the result through a synthesized `/dev/uinput` device.
+
+`keymap.toml` is a straight transliteration of every rule in
+`~/.config/kinto/kinto.py` (not part of this repo), in the same order —
+layer order is priority order, so preserving it is load-bearing.
+
+## Commands
+
+```sh
+go build ./...          # compile
+go vet ./...             # static checks
+gofmt -l .                # list files needing formatting (should be empty)
+go test ./...            # run all tests
+go test -run TestName .  # run a single test
+```
+
+Running the binary:
+
+```sh
+go run . -config keymap.toml -grab=false -watch=false -verbose
+```
+
+- `-grab` defaults to `false`. **Never run with `-grab=true` outside of a
+  deliberate, supervised test** — it exclusively grabs real keyboard
+  input devices (`EVIOCGRAB`) and can lock the operator out of their own
+  keyboard if the ruleset or engine has a bug. Sanity-check ungrabbed
+  first (`-verbose` logs the matched WM_CLASS/layer/combo per keypress),
+  then only enable `-grab` once satisfied.
+- Config changes are validated by loading `keymap.toml` through
+  `LoadConfig` — `config_test.go` asserts specific layers/combos/priority
+  ordering exist as expected; run `go test` after editing the TOML.
+- `keypun.service` (systemd unit) is checked in but **not installed**.
+  Deployment intentionally leaves `xkeysnail.service` disabled (not
+  removed) as the rollback path — do not delete it or the Python package.
+
+## Architecture
+
+Single `main` package, no internal sub-packages. Read in this order to
+understand the engine:
+
+**`keys.go`** — evdev keycode table (`keyByName`/`keyName`), and the `Mod`
+type: an 8-bit bitmask over L/R-specific modifiers (`ModLCtrl`, `ModRCtrl`,
+... `ModRSuper`). A `ModReq` is one parsed modifier requirement from a
+combo string — either an *exact* L/R bit, or a *generic family*
+(`FamilyCtrl` = `ModLCtrl|ModRCtrl`, etc.) that xkeysnail resolves against
+whichever side happens to be held. `ParseCombo` implements xkeysnail's `K()`
+grammar (`"Super-KEY_2"`, `"LC-Key_1"`, `"C-Page_Up"`).
+
+**`config.go`** — decodes `keymap.toml` into `Config{Layers []Layer}`.
+Two combo types matter here:
+- `Combo` (trigger/mapping key side): always fully expanded to concrete
+  L/R bits before being used as a map key — a bare `"Super-c"` expands
+  into *two* trigger entries (`LSuper-c` and `RSuper-c`), matching
+  xkeysnail's `define_keymap` expansion. `expandTriggerCombos` does this,
+  deduplicating repeated requirements for the same family first.
+- `TargetCombo` (action/value side): keeps `[]ModReq` unresolved, because
+  generic modifiers on the output side are resolved against *currently
+  held* state at send time (see `engine.go`), not at load time.
+
+`match`/`exclude` on a layer compile to a single anchored,
+case-insensitive regexp (`compilePattern`), built by splicing set members
+(`$name` refs into `[sets]`) or literal fragments verbatim — this is
+intentional even for regex metacharacters (e.g. the `qemu-system-.*` set
+member is a real wildcard, not escaped).
+
+**`engine.go`** — the transform loop, and the part most likely to have
+subtle bugs if touched carelessly. Key invariants ported from xkeysnail's
+`transform.py`/`output.py`:
+- Layer priority = registration (file) order. For each keypress, walk
+  `Config.Layers` in order; the first layer whose `match`/`exclude`
+  condition matches the WM_CLASS *and* whose `Map` contains this exact
+  `Combo` wins. No match at any layer → forward the real event
+  (`heldPassthrough` tracks it so the eventual release also forwards).
+- Two separate modifier-state trackers: `physHeld` (what's physically
+  held, used only to build the trigger `Combo` for matching) and
+  `outputHeld` (what's currently held on the synthesized output side —
+  can diverge from `physHeld` when a remap substitutes a different
+  modifier, e.g. `Super-c` → `Ctrl-c` presses a synthetic Ctrl the user
+  never touched).
+- `sendCombo` is the tap-synthesis algorithm: release output modifiers
+  the target doesn't need, press ones it needs but aren't held, tap the
+  key (press+release), then restore (re-press) only the ones that were
+  released — the freshly-pressed "missing" modifiers are deliberately
+  *not* auto-released, so they stay logically down across repeated
+  auto-repeat taps.
+- `handleModifierEvent`'s cleanup cascade: whenever a **non-Shift**
+  physical modifier transitions (press/release/repeat), replay that same
+  action to every *other* currently-output-held modifier. This is what
+  cleans up a "stuck" synthetic modifier (like the Ctrl above) as soon as
+  the triggering physical modifier itself changes state — it's subtle
+  and was reverse-engineered from `transform.py`'s `on_key`; don't
+  simplify it away without re-reading that logic first.
+- kinto.py never uses nested/mode-map keymaps (no mapping value is a
+  literal dict), so unlike xkeysnail this engine has no mode-map
+  machinery — every event is always "top level".
+
+**`x11.go`** — `ActiveWindowClass()`: `GetInputFocus` → `GetProperty`
+(`WM_CLASS`) → on failure or a class containing `"FocusProxy"` (the Java
+AWT/Swing focus-proxy workaround), recurse via `QueryTree` to the parent,
+capped at `maxWindowTreeDepth`.
+
+**`uinput.go`** — hand-rolled `/dev/uinput` device: the ioctl constants
+(`uiSetEvBit`, `uiSetKeyBit`, `uiDevCreate`, `eviocgrab`, ...) aren't in
+`golang.org/x/sys/unix` (they're UAPI magic numbers, not syscall
+wrappers), so they're computed/hardcoded here. `inputEvent` and
+`uinputUserDev` are serialized field-by-field via `encoding/binary` rather
+than via `unsafe`, so Go's own struct padding never has to match C's.
+
+**`main.go`** — device enumeration mirrors xkeysnail's
+`is_keyboard_device`: must support `KEY_SPACE`/`KEY_A`/`KEY_Z`, must *not*
+support `BTN_MOUSE` (queried via `EVIOCGBIT`, another ioctl not wrapped by
+`x/sys/unix`). Non-`EV_KEY` events from a grabbed device (e.g. a
+trackpoint's `EV_REL` motion) are forwarded verbatim, not through the
+engine. Hotplug is inotify-watched on `/dev/input` (`IN_CREATE|IN_ATTRIB`).
+
+## Known, deliberate deviations from kinto.py/xkeysnail
+
+Documented in `keymap.toml`'s header and in code comments — don't treat
+these as bugs to "fix" toward bug-for-bug Python parity:
+- `"Kinto-gui.py"`/`"Code"` layer matches were accidentally
+  case-sensitive in the Python (missing `re.IGNORECASE`); here everything
+  is case-insensitive.
+- The tab-nav-override layer's original `"Angry*IP*Scanner"` was a regex
+  typo (not the literal app name); spelled out as `"AngryIPScanner"`.
+- Modifier "default side" selection (`ModReq.defaultBit`) always picks
+  the left-hand key for every family. xkeysnail's equivalent
+  (`Modifier.get_key()`) picks Right-Ctrl specifically for generic
+  `Ctrl`, but only as an accident of CPython's small-set hashing — not a
+  deliberate design choice, and invisible to every application since
+  L/R-Ctrl are semantically identical.
