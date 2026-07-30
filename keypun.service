@@ -1,0 +1,17 @@
+[Unit]
+Description=keypun - per-application conditional key remapper
+After=graphical.target
+
+[Service]
+Type=simple
+KillMode=process
+# Root needs X access too, purely to read the focused window's WM_CLASS
+# (xproto GetProperty), the one thing this daemon asks of the X server.
+ExecStart=/usr/bin/xhost +SI:localuser:root
+ExecStart=/usr/local/bin/keypun -config /etc/keypun/keymap.toml -grab -watch
+Restart=on-failure
+RestartSec=3
+Environment=DISPLAY=:0
+
+[Install]
+WantedBy=graphical.target

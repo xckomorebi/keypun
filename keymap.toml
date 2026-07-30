@@ -1,0 +1,237 @@
+# Transliteration of ~/.config/kinto/kinto.py, layer for layer, in the
+# same order - layer order is priority order: for any given trigger combo,
+# the first layer (top to bottom) whose match/exclude condition matches
+# the focused window's WM_CLASS *and* defines that combo wins.
+#
+# Two deliberate, low-stakes deviations from the original Python source:
+#   - "Kinto-gui.py" and "Code" were case-sensitive regexes there (an
+#     accident of not passing re.IGNORECASE, unlike every other rule in
+#     the file); here every match is case-insensitive like the rest.
+#   - the tab-nav-override layer's original pattern had a typo
+#     ("Angry*IP*Scanner", a regex, not the literal app name) that we
+#     spell out correctly below ("AngryIPScanner") since preserving a
+#     typo in an unrelated app's window-class match provides no benefit.
+
+[sets]
+terminals = [
+  "alacritty", "cutefish-terminal", "io.elementary.terminal", "kinto-gui.py",
+  "kitty", "yakuake", "konsole", "mate-terminal", "station", "terminator",
+  "termite", "urxvt", "code",
+  # Remote desktop clients & VM software - kinto.py merges these into the
+  # same "don't touch" list used by the General GUI layer's exclusion.
+  "gnome-boxes", "org.remmina.remmina", "remmina", "qemu-system-.*", "qemu",
+  "spicy", "virt-manager", "virtualbox", "virtualbox machine", "xfreerdp",
+  "wfica",
+]
+
+filemanagers = [
+  "caja", "cutefish-filemanager", "dde-file-manager", "dolphin",
+  "io.elementary.files", "nautilus", "nemo", "org.gnome.nautilus",
+  "pcmanfm", "pcmanfm-qt", "spacefm", "thunar",
+]
+
+browsers = [
+  "brave-browser", "chromium", "chromium-browser", "discord", "epiphany",
+  "firefox", "firefox developer edition", "navigator",
+  "firefoxdeveloperedition", "waterfox", "google-chrome", "microsoft-edge",
+  "microsoft-edge-dev", "org.deepin.browser",
+]
+
+chromes = [
+  "brave-browser", "chromium", "chromium-browser", "google-chrome",
+  "microsoft-edge", "microsoft-edge-dev", "org.deepin.browser",
+]
+
+close_tab_as_hide = ["qq", "zoom", "apple-music-for-linux"]
+close_tab_as_quit = ["systemsettings", "discord", "discover", "elisa", "whatsdesk"]
+
+##############################################
+### START OF FILE MANAGER GROUP OF KEYMAPS ###
+##############################################
+
+[[layer]]
+name = "Dolphin overrides"
+match = "dolphin"
+  [layer.map]
+  "Super-KEY_2"   = "C-KEY_3"        # View as List (Detailed)
+  "Super-KEY_3"   = "C-KEY_2"        # View as List (Compact)
+  "Super-o"       = "RC-Shift-o"     # Open in new window/tab
+  "Super-Shift-N" = "F10"            # Create new folder
+  "Super-comma"   = "RC-Shift-comma" # Open preferences dialog
+
+[[layer]]
+name = "General File Managers"
+match = "$filemanagers"
+  [layer.map]
+  "Super-i"                 = "Alt-Enter"          # File properties (Get Info)
+  "Super-comma"             = ["Alt-E", "N"]        # Open preferences dialog
+  "Super-Shift-dot"         = "RC-H"                # Show/hide hidden files
+  "Super-Left_Brace"        = "Alt-Left"            # Go Back
+  "Super-Right_Brace"       = "Alt-Right"           # Go Forward
+  "Super-Left"              = "Alt-Left"            # Go Back
+  "Super-Right"             = "Alt-Right"           # Go Forward
+  "Super-Up"                = "Alt-Up"              # Go Up dir
+  "Super-Down"              = "Enter"               # Go Down dir (open)
+  "Super-Shift-Left_Brace"  = "C-Page_Up"           # Prior tab
+  "Super-Shift-Right_Brace" = "C-Page_Down"         # Next tab
+  "Super-Shift-Left"        = "C-Page_Up"           # Prior tab
+  "Super-Shift-Right"       = "C-Page_Down"         # Next tab
+  "Super-o"                 = "RC-Shift-o"          # Open in new window/tab
+  "Super-Backspace"         = "Delete"              # Move to Trash
+
+############################################
+### END OF FILE MANAGER GROUP OF KEYMAPS ###
+############################################
+
+[[layer]]
+name = "Chrome Browsers"
+match = "$chromes"
+  [layer.map]
+  "Super-comma"       = ["Alt-e", "Shift-s"] # Open preferences
+  "Super-q"           = "Alt-F4"             # Quit
+  "Super-t"           = "C-t"                # New tab
+  "Super-Y"           = "C-h"                # History
+  "Super-Left_Brace"  = "Alt-Left"           # Back
+  "Super-Right_Brace" = "Alt-Right"          # Forward
+
+[[layer]]
+name = "General Web Browsers"
+match = "$browsers"
+  [layer.map]
+  "Super-N"                 = "C-N"           # New Window
+  "Super-R"                 = "C-R"           # Reload
+  "Super-T"                 = "C-T"           # New tab
+  "Super-W"                 = "C-W"           # Close Tab
+  "Super-Shift-T"           = "C-Shift-T"     # Reopen closed tab
+  "Super-L"                 = "C-L"           # Focus Address Bar
+  "Super-Shift-N"           = "C-Shift-N"     # Focus Address Bar
+  "Alt-RC-I"                = "RC-Shift-I"    # Dev tools
+  "Alt-RC-J"                = "RC-Shift-J"    # Dev tools
+  "Super-Key_1"             = "Alt-Key_1"     # Jump to Tab #1-#8
+  "Super-Key_2"             = "Alt-Key_2"
+  "Super-Key_3"             = "Alt-Key_3"
+  "Super-Key_4"             = "Alt-Key_4"
+  "Super-Key_5"             = "Alt-Key_5"
+  "Super-Key_6"             = "Alt-Key_6"
+  "Super-Key_7"             = "Alt-Key_7"
+  "Super-Key_8"             = "Alt-Key_8"
+  "Super-Key_9"             = "Alt-Key_9"     # Jump to last tab
+  "Super-Shift-Left_Brace"  = "C-Page_Up"     # Prior tab
+  "Super-Shift-Right_Brace" = "C-Page_Down"   # Next tab
+  "Super-M-Left"            = "C-Page_Up"     # Prior tab
+  "Super-M-Right"           = "C-Page_Down"   # Next tab
+  "C-Page_Up"               = "C-Page_Up"     # Prior tab
+  "C-Page_Down"             = "C-Page_Down"   # Next tab
+
+[[layer]]
+name = "Tab Navigation for apps that want Ctrl+Shift+Tab/Ctrl+Tab"
+match = ["org.gnome.console", "kgx", "deepin-terminal", "AngryIPScanner", "jdownloader"]
+  [layer.map]
+  "Super-Shift-Left_Brace"  = "C-Shift-Tab"
+  "Super-Shift-Right_Brace" = "C-Tab"
+  "Super-Shift-Left"        = "C-Shift-Tab"
+  "Super-Shift-Right"       = "C-Tab"
+
+[[layer]]
+name = "General GUI"
+exclude = "$terminals"
+  [layer.map]
+  "Super-c" = "C-c"
+  "Super-v" = "C-v"
+  "Super-x" = "C-x"
+  "Super-a" = "C-a"
+
+  "Super-U" = { exec = ["picom-trans", "-tc"] } # toggle opacity
+
+  "Super-Shift-Left_Brace"  = "C-Page_Up"   # Prior tab
+  "Super-Shift-Right_Brace" = "C-Page_Down" # Next tab
+
+  "Super-Space" = "Super-Space" # Application Menu (gnome)
+  "Super-F3"    = "Super-d"     # Show Desktop (gnome/kde/eos)
+  "Super-f"     = "Alt-F10"     # Maximize app (gnome/kde)
+  "Super-Q"     = "Alt-F4"      # Quit app
+  "Super-H"     = "Super-Page_Down" # Minimize app (gnome/budgie/popos/fedora)
+
+  "Alt-Tab" = "passthrough" # App switching - must stay held/cycling
+
+  "RAlt-Enter" = "Insert" # Fn to Alt style remap
+
+  # emacs style
+  "C-a" = "Home"
+  "C-e" = "End"
+  "C-b" = "Left"
+  "C-f" = "Right"
+  "C-n" = "Down"
+  "C-p" = "Up"
+  "C-k" = ["Shift-End", "Backspace"]
+  "C-d" = "Delete"
+  "Alt-b" = "C-Left"
+  "Alt-f" = "C-Right"
+
+  # Wordwise
+  "Super-Left"        = "Home"
+  "Super-Shift-Left"  = "Shift-Home"
+  "Super-Right"       = "End"
+  "Super-Shift-Right" = "Shift-End"
+  "Super-Up"          = "C-Home"
+  "Super-Shift-Up"    = "C-Shift-Home"
+  "Super-Down"        = "C-End"
+  "Super-Shift-Down"  = "C-Shift-End"
+  "Alt-Backspace"     = "C-Backspace"        # Delete Left Word
+  "Super-Backspace"   = "C-Shift-Backspace"  # Delete Entire Line Left
+
+[[layer]]
+name = "Konsole tab switching"
+match = "konsole"
+  [layer.map]
+  "Super-Tab"       = "Shift-Right"
+  "Super-Shift-Tab" = "Shift-Left"
+  "Super-Grave"     = "Shift-Left"
+
+[[layer]]
+name = "Elementary Terminal tab switching"
+match = ["io.elementary.terminal", "kitty"]
+  [layer.map]
+  "Super-Tab"       = "LC-Shift-Right"
+  "Super-Shift-Tab" = "LC-Shift-Left"
+  "Super-Grave"     = "LC-Shift-Left"
+
+##################################################
+### START OF SUPER-W BEHAVIOR GROUP OF KEYMAPS ###
+##################################################
+
+[[layer]]
+name = "Super-W Hide Window"
+match = "$close_tab_as_hide"
+  [layer.map]
+  "Super-W" = "Super-Page_Down"
+
+[[layer]]
+name = "Super-W Close Window"
+match = "$close_tab_as_quit"
+  [layer.map]
+  "Super-W" = "Alt-F4"
+
+[[layer]]
+name = "kinto close window"
+match = "kinto-gui.py"
+  [layer.map]
+  "Super-W" = "Alt-F4"
+
+################################################
+### END OF SUPER-W BEHAVIOR GROUP OF KEYMAPS ###
+################################################
+
+[[layer]]
+name = "vscode toggle opacity"
+match = "code"
+  [layer.map]
+  "Super-U" = { exec = ["picom-trans", "-tc"] }
+
+[[layer]]
+name = "Global"
+  [layer.map]
+  "LC-Key_1" = { exec = ["runuser", "-u", "xuchen", "/usr/local/bin/open_or_focus", "alacritty"] }
+  "LC-Key_2" = { exec = ["runuser", "-u", "xuchen", "/usr/local/bin/open_or_focus", "code"] }
+  "LC-Key_3" = { exec = ["runuser", "-u", "xuchen", "/usr/local/bin/open_or_focus", "chrome"] }
+  "LC-Key_4" = { exec = ["runuser", "-u", "xuchen", "/usr/local/bin/open_or_focus", "qq"] }
