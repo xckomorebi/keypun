@@ -46,7 +46,7 @@ install: build
 	@echo "  journalctl -u keypun -f"
 
 # Removes the binary and unit only - leaves $(SYSCONF_DIR)/keymap.toml
-# and xkeysnail.service (the rollback path) untouched.
+# untouched.
 uninstall:
 	rm -f $(PREFIX)/bin/$(BINARY)
 	rm -f $(SYSTEMD_DIR)/keypun.service

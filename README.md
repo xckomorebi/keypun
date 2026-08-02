@@ -106,12 +106,16 @@ sudo systemctl enable --now keypun
 journalctl -u keypun -f
 ```
 
-`xkeysnail.service` is left installed but disabled as the rollback path:
+To roll back, stop the service — the kernel drops the `EVIOCGRAB` on exit
+and your keyboards go back to behaving normally:
 
 ```sh
 sudo systemctl disable --now keypun
-sudo systemctl enable --now xkeysnail
 ```
 
 `sudo make uninstall` removes the keypun binary and unit, leaving
-`/etc/keypun/keymap.toml` and `xkeysnail.service` untouched.
+`/etc/keypun/keymap.toml` in place.
+
+If you're migrating from another remapping daemon (xkeysnail, keyd, ...),
+disable it before enabling keypun — two daemons grabbing the same
+keyboard will fight over it.
