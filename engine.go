@@ -161,7 +161,13 @@ func (e *Engine) executeAction(act Action, physicalCode uint16, action int32) {
 			e.sendCombo(tap)
 		}
 	case ActExec:
-		runExec(act.Exec)
+		// Only fire on the initial keydown - unlike ActTap/ActMacro, exec
+		// must not re-run on every auto-repeat tick while the combo is
+		// held, or holding the hotkey a beat too long spawns a pile of
+		// concurrent processes.
+		if action == actPress {
+			runExec(act.Exec)
+		}
 	}
 }
 
