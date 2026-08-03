@@ -2,17 +2,17 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
 
+	"github.com/fsnotify/fsnotify"
 	"golang.org/x/sys/unix"
 )
 
@@ -27,7 +27,7 @@ func main() {
 	configPath := flag.String("config", "/etc/keypun/keymap.toml", "path to keymap.toml")
 	verbose := flag.Bool("verbose", false, "log WM_CLASS and matched layer per keypress")
 	grab := flag.Bool("grab", false, "exclusively grab matched keyboard devices (dangerous: run ungrabbed first to sanity-check the ruleset)")
-	watch := flag.Bool("watch", true, "watch /dev/input for hotplugged keyboards")
+	watch := flag.Bool("watch", true, "watch /dev/input for hotplugged keyboards, and the config file for edits")
 	flag.Parse()
 
 	cfg, err := LoadConfig(*configPath)
@@ -68,24 +68,22 @@ func main() {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	var inotifyFd int = -1
 	if *watch {
-		inotifyFd, err = unix.InotifyInit1(unix.IN_CLOEXEC)
+		hotplugWatcher, err := startHotplugWatch(mgr)
 		if err != nil {
-			log.Printf("inotify init: %v (hotplug watch disabled)", err)
+			log.Printf("watch /dev/input: %v (hotplug watch disabled)", err)
 		} else {
-			if _, err := unix.InotifyAddWatch(inotifyFd, "/dev/input", unix.IN_CREATE|unix.IN_ATTRIB); err != nil {
-				log.Printf("inotify add watch: %v (hotplug watch disabled)", err)
-				unix.Close(inotifyFd)
-				inotifyFd = -1
-			} else {
-				log.Printf("watching /dev/input for hotplugged keyboards")
-			}
+			defer hotplugWatcher.Close()
+			log.Printf("watching /dev/input for hotplugged keyboards")
 		}
-	}
 
-	if inotifyFd >= 0 {
-		go watchHotplug(inotifyFd, mgr)
+		configWatcher, err := startConfigWatch(*configPath, engine)
+		if err != nil {
+			log.Printf("watch config: %v (config hot-reload disabled)", err)
+		} else {
+			defer configWatcher.Close()
+			log.Printf("watching %s for changes", *configPath)
+		}
 	}
 
 	<-sigCh
@@ -289,37 +287,97 @@ func (m *deviceManager) closeAll() {
 	}
 }
 
-// watchHotplug reads inotify CREATE/ATTRIB events on /dev/input and grabs
-// any newly-appeared keyboard-ish device, mirroring xkeysnail's
-// add_new_device.
-func watchHotplug(fd int, mgr *deviceManager) {
-	buf := make([]byte, 4096)
-	for {
-		n, err := unix.Read(fd, buf)
-		if err != nil {
-			log.Printf("inotify read: %v", err)
-			return
-		}
-		off := 0
-		for off < n {
-			raw := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
-			nameLen := int(raw.Len)
-			var name string
-			if nameLen > 0 {
-				name = strings.TrimRight(string(buf[off+unix.SizeofInotifyEvent:off+unix.SizeofInotifyEvent+nameLen]), "\x00")
-			}
-			off += unix.SizeofInotifyEvent + nameLen
+// startConfigWatch watches the directory containing path for edits to that
+// file and hot-reloads it into engine on change. Watching the *directory*
+// rather than the file itself is deliberate: editors and config-management
+// tools commonly replace a file by writing a temp file and renaming it over
+// the original, which orphans a watch held on the original inode.
+func startConfigWatch(path string, engine *Engine) (*fsnotify.Watcher, error) {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, fmt.Errorf("create watcher: %w", err)
+	}
+	dir := filepath.Dir(path)
+	if err := watcher.Add(dir); err != nil {
+		watcher.Close()
+		return nil, fmt.Errorf("add watch on %s: %w", dir, err)
+	}
+	go watchConfig(watcher, path, engine)
+	return watcher, nil
+}
 
-			if name == "" || !strings.HasPrefix(name, "event") {
+// watchConfig reloads path into engine whenever a create/write event names
+// it, keeping the previously loaded (known-good) layers in place if the new
+// version fails to parse or validate - a bad edit should never crash or
+// blind the running daemon, only fail to apply.
+func watchConfig(watcher *fsnotify.Watcher, path string, engine *Engine) {
+	base := filepath.Base(path)
+	for {
+		select {
+		case event, ok := <-watcher.Events:
+			if !ok {
+				return
+			}
+			if event.Op&(fsnotify.Create|fsnotify.Write) == 0 || filepath.Base(event.Name) != base {
 				continue
 			}
-			if _, err := strconv.Atoi(strings.TrimPrefix(name, "event")); err != nil {
+
+			cfg, err := LoadConfig(path)
+			if err != nil {
+				log.Printf("reload %s: %v (keeping previous config)", path, err)
 				continue
 			}
-			path := filepath.Join("/dev/input", name)
-			if looksLikeKeyboard(path) {
-				mgr.addDevice(path)
+			engine.SetLayers(cfg.Layers)
+			log.Printf("reloaded %d layers from %s", len(cfg.Layers), path)
+
+		case err, ok := <-watcher.Errors:
+			if !ok {
+				return
 			}
+			log.Printf("config watch error: %v", err)
+		}
+	}
+}
+
+// startHotplugWatch watches /dev/input for newly-appeared keyboard-ish
+// devices, mirroring xkeysnail's add_new_device.
+func startHotplugWatch(mgr *deviceManager) (*fsnotify.Watcher, error) {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, fmt.Errorf("create watcher: %w", err)
+	}
+	if err := watcher.Add("/dev/input"); err != nil {
+		watcher.Close()
+		return nil, fmt.Errorf("add watch on /dev/input: %w", err)
+	}
+	go watchHotplug(watcher, mgr)
+	return watcher, nil
+}
+
+func watchHotplug(watcher *fsnotify.Watcher, mgr *deviceManager) {
+	eventNode := regexp.MustCompile(`^event\d+$`)
+	for {
+		select {
+		case event, ok := <-watcher.Events:
+			if !ok {
+				return
+			}
+			if event.Op&(fsnotify.Create|fsnotify.Chmod) == 0 {
+				continue
+			}
+			name := filepath.Base(event.Name)
+			if !eventNode.MatchString(name) {
+				continue
+			}
+			if looksLikeKeyboard(event.Name) {
+				mgr.addDevice(event.Name)
+			}
+
+		case err, ok := <-watcher.Errors:
+			if !ok {
+				return
+			}
+			log.Printf("hotplug watch error: %v", err)
 		}
 	}
 }

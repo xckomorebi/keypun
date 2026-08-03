@@ -40,6 +40,14 @@ go run . -config keymap.toml -grab=false -watch=false -verbose
 - Config changes are validated by loading `keymap.toml` through
   `LoadConfig` — `config_test.go` asserts specific layers/combos/priority
   ordering exist as expected; run `go test` after editing the TOML.
+- With `-watch` (default `true`), a running daemon also hot-reloads
+  `keymap.toml` on edit: `watchConfig` (`main.go`) re-runs `LoadConfig` and,
+  only on success, swaps the result into the engine via `Engine.SetLayers`
+  (`engine.go`, mutex-guarded so it's safe against the concurrent device
+  read-loop goroutines calling `transformKey`). A bad edit is logged and the
+  previously loaded layers are left in place — it never crashes or blinds
+  the daemon, only fails to apply. In-flight modifier state
+  (`physHeld`/`outputHeld`/`heldPassthrough`) survives the swap untouched.
 - `keypun.service` (systemd unit) is checked in but **not installed**.
   Deployment intentionally leaves `xkeysnail.service` disabled (not
   removed) as the rollback path — do not delete it or the Python package.
@@ -82,6 +90,10 @@ subtle bugs if touched carelessly. Key invariants ported from xkeysnail's
   condition matches the WM_CLASS *and* whose `Map` contains this exact
   `Combo` wins. No match at any layer → forward the real event
   (`heldPassthrough` tracks it so the eventual release also forwards).
+- `layers` is swapped wholesale by `SetLayers` under `layersMu` (an
+  `RWMutex`) rather than mutated in place, so a config hot-reload (see
+  `main.go` below) can't be observed half-applied by a concurrent
+  `transformKey` call.
 - Two separate modifier-state trackers: `physHeld` (what's physically
   held, used only to build the trigger `Combo` for matching) and
   `outputHeld` (what's currently held on the synthesized output side —
@@ -122,7 +134,14 @@ than via `unsafe`, so Go's own struct padding never has to match C's.
 support `BTN_MOUSE` (queried via `EVIOCGBIT`, another ioctl not wrapped by
 `x/sys/unix`). Non-`EV_KEY` events from a grabbed device (e.g. a
 trackpoint's `EV_REL` motion) are forwarded verbatim, not through the
-engine. Hotplug is inotify-watched on `/dev/input` (`IN_CREATE|IN_ATTRIB`).
+engine. Hotplug (`watchHotplug`, on `/dev/input`) and config-file
+hot-reload (`watchConfig`, on `-config`'s parent directory) are both driven
+by `fsnotify` (pure Go, no cgo — it's a thin wrapper over the same inotify
+syscalls, unlike the raw ioctl constants above, which genuinely have no
+`x/sys/unix` wrapper and so are still hand-coded). Both watchers target the
+containing *directory*, not the file/device itself, since an atomic
+rename-over-original (what editors and hotplug udev rules both do) orphans
+a watch held on the original inode.
 
 ## Known, deliberate deviations from kinto.py/xkeysnail
 

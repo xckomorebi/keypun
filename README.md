@@ -78,6 +78,11 @@ After editing `keymap.toml`, run `go test ./...` —
 [config_test.go](config_test.go) checks specific layers/combos/priority
 ordering still parse as expected.
 
+A running daemon (with `-watch`, the default) also picks up `keymap.toml`
+edits live — no restart needed. The file is re-validated the same way as
+on startup; if it fails to parse, the previous good config stays active
+and the error is logged, so a bad edit never crashes or blinds the daemon.
+
 ## Run
 
 ```sh
@@ -89,7 +94,7 @@ go run . -config keymap.toml -grab=false -verbose
 | `-config` | `/etc/keypun/keymap.toml` | path to the keymap |
 | `-verbose` | `false` | log WM_CLASS + matched layer per keypress |
 | `-grab` | `false` | exclusively grab matched keyboard devices |
-| `-watch` | `true` | watch `/dev/input` for hotplugged keyboards |
+| `-watch` | `true` | watch `/dev/input` for hotplugged keyboards, and `-config` for edits (hot-reload) |
 
 **`-grab=true` exclusively grabs real input devices.** A bug can lock you
 out of your own keyboard. Always sanity-check a config change ungrabbed

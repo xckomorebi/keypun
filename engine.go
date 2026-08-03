@@ -4,6 +4,7 @@ import (
 	"log"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 const (
@@ -21,7 +22,12 @@ const (
 // xkeysnail's transform_key this engine has no _mode_maps machinery: every
 // event is always evaluated at "top level".
 type Engine struct {
-	layers []Layer
+	// layersMu guards layers, which SetLayers swaps in wholesale on a
+	// config hot-reload while transformKey may be reading it concurrently
+	// from a device's read loop goroutine.
+	layersMu sync.RWMutex
+	layers   []Layer
+
 	output *UinputDevice
 	x11    *X11
 
@@ -120,9 +126,21 @@ func (e *Engine) handleModifierEvent(bit Mod, code uint16, action int32) {
 	}
 }
 
+// SetLayers atomically swaps the layer set the engine matches against,
+// used to apply a config hot-reload without disturbing in-flight modifier
+// state (physHeld/outputHeld/heldPassthrough survive the swap).
+func (e *Engine) SetLayers(layers []Layer) {
+	e.layersMu.Lock()
+	e.layers = layers
+	e.layersMu.Unlock()
+}
+
 func (e *Engine) transformKey(code uint16, action int32) {
 	wmClass := e.x11.ActiveWindowClass()
 	combo := Combo{Mods: e.physHeld, Key: code}
+
+	e.layersMu.RLock()
+	defer e.layersMu.RUnlock()
 
 	var activeLayers []string
 	for i := range e.layers {
