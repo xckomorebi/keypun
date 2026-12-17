@@ -8,11 +8,14 @@ KillMode=process
 # X11 sessions only: root needs X access to read the focused window's
 # WM_CLASS. On Wayland the KWin backend spawns an unprivileged helper as
 # the desktop user to talk to the session bus, so no X access is needed;
-# the leading '-' lets the failed xhost stay non-fatal there.
-ExecStartPre=-/usr/bin/xhost +SI:localuser:root
+# run through sh so a failing/absent xhost exits 0 instead of leaving a
+# failed ExecStartPre step in systemctl status.
+ExecStartPre=-/bin/sh -c '/usr/bin/xhost +SI:localuser:root >/dev/null 2>&1 || true'
 ExecStart=/usr/local/bin/keypun -config /etc/keypun/keymap.toml -grab -watch
 Restart=on-failure
 RestartSec=3
+# Default for the X11 backend; the KWin backend ignores it, and launched
+# apps get the live session DISPLAY/WAYLAND_DISPLAY from open_or_focus.
 Environment=DISPLAY=:0
 
 [Install]
