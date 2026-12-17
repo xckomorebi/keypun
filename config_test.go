@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func mustLoadKeymap(t *testing.T) *Config {
 	t.Helper()
@@ -40,6 +43,47 @@ func TestLoadKeymapParsesAllLayers(t *testing.T) {
 	const want = 11
 	if len(cfg.Layers) != want {
 		t.Fatalf("got %d layers, want %d", len(cfg.Layers), want)
+	}
+}
+
+func TestLayerMatchesAnyWindowClassCandidate(t *testing.T) {
+	cfg := mustLoadKeymap(t)
+	dolphin := layerNamed(t, cfg, "Dolphin overrides")
+	// KWin Wayland exposes both resourceName ("dolphin") and resourceClass
+	// ("org.kde.dolphin"); either candidate matching is enough.
+	if !dolphin.matches("org.kde.dolphin", "dolphin") {
+		t.Errorf("Dolphin overrides should match via resourceName candidate %q", "dolphin")
+	}
+	if dolphin.matches("org.kde.konsole", "konsole") {
+		t.Errorf("Dolphin overrides should not match Konsole")
+	}
+
+	gui := layerNamed(t, cfg, "General GUI")
+	if gui.matches("org.kde.konsole", "konsole") {
+		t.Errorf("General GUI should exclude Konsole (one candidate matches $terminals)")
+	}
+	if !gui.matches("org.kde.dolphin", "dolphin") {
+		t.Errorf("General GUI should match Dolphin")
+	}
+}
+
+func TestWindowClassCandidates(t *testing.T) {
+	cases := []struct {
+		class, name string
+		want        []string
+	}{
+		{"org.kde.konsole", "konsole", []string{"konsole", "org.kde.konsole"}},
+		{"Alacritty", "alacritty", []string{"alacritty", "Alacritty"}},
+		{"same", "same", []string{"same"}},
+		{"", "konsole", []string{"konsole"}},
+		{"org.kde.konsole", "", []string{"org.kde.konsole"}},
+		{"", "", nil},
+	}
+	for _, c := range cases {
+		got := windowClassCandidates(c.class, c.name)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("windowClassCandidates(%q, %q) = %v, want %v", c.class, c.name, got, c.want)
+		}
 	}
 }
 

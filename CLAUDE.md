@@ -7,9 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 keypun is a standalone Go daemon that replaces `xkeysnail` (a Python/X11
 key-remapping daemon, now broken and unmaintained) while reproducing its
 exact per-application conditional remapping semantics. It grabs keyboard
-input devices via evdev, looks up the focused window's `WM_CLASS` via raw
-X11 (xgb, no cgo), remaps keys according to `keymap.toml`, and re-emits
-the result through a synthesized `/dev/uinput` device.
+input devices via evdev, looks up the focused window's class/app_id (via
+raw X11/xgb on X11, or a KWin script over the session D-Bus on KWin
+Wayland), remaps keys according to `keymap.toml`, and re-emits the result
+through a synthesized `/dev/uinput` device.
 
 `keymap.toml` is a straight transliteration of every rule in
 `~/.config/kinto/kinto.py` (not part of this repo), in the same order —
@@ -117,10 +118,31 @@ subtle bugs if touched carelessly. Key invariants ported from xkeysnail's
   literal dict), so unlike xkeysnail this engine has no mode-map
   machinery — every event is always "top level".
 
-**`x11.go`** — `ActiveWindowClass()`: `GetInputFocus` → `GetProperty`
+**`x11.go`** — `ActiveWindowClasses()`: `GetInputFocus` → `GetProperty`
 (`WM_CLASS`) → on failure or a class containing `"FocusProxy"` (the Java
 AWT/Swing focus-proxy workaround), recurse via `QueryTree` to the parent,
-capped at `maxWindowTreeDepth`.
+capped at `maxWindowTreeDepth`. Returns the single `WM_CLASS` class as a
+one-element candidate list.
+
+**`window.go`/`kwin.go`** — `WindowClassSource` abstracts "what does the
+focused window report": `ActiveWindowClass*` returns *candidate* names that
+each layer's `match`/`exclude` is tested against (Match succeeds if any
+candidate matches; Exclude rejects if any candidate matches, see
+`Layer.matches` in `config.go`). `openWindowSource` picks the backend:
+`-window-backend=auto|kwin|x11`, auto preferring KWin and falling back to
+X11. The KWin backend loads a small JS script into KWin via
+`org.kde.KWin /Scripting` that listens to `workspace.windowActivated` and
+calls the `org.keypun.Daemon` D-Bus method `Update(resourceClass,
+resourceName)`; both KWin names become candidates (Wayland `resourceName`
+is KWin's normalized app_id like `konsole`, matching the X11-era keymaps,
+while `resourceClass` is the raw `org.kde.konsole`). When keypun runs as
+root (systemd unit), it cannot rely on talking to the desktop user's
+session bus, so `NewKWinWayland` spawns itself as `--kwin-bridge` with
+dropped credentials for the `/run/user/<uid>/bus` owner; the helper owns
+the D-Bus name, loads the script, and relays JSON-line updates over stdout
+pipes while the root process keeps the evdev/uinput file descriptors.
+KWin Wayland support is KWin/Plasma 6 specific; other Wayland compositors
+have no standard focused-window query.
 
 **`uinput.go`** — hand-rolled `/dev/uinput` device: the ioctl constants
 (`uiSetEvBit`, `uiSetKeyBit`, `uiDevCreate`, `eviocgrab`, ...) aren't in
@@ -141,7 +163,12 @@ syscalls, unlike the raw ioctl constants above, which genuinely have no
 `x/sys/unix` wrapper and so are still hand-coded). Both watchers target the
 containing *directory*, not the file/device itself, since an atomic
 rename-over-original (what editors and hotplug udev rules both do) orphans
-a watch held on the original inode.
+a watch held on the original inode. `main` also handles the internal
+`--kwin-bridge` helper entrypoint before `flag.Parse`, creates the uinput
+device before opening the window backend (so a uinput failure cannot leave
+a KWin script loaded), and selects the window backend with
+`-window-backend` (`auto` default). The systemd unit keeps the X11-only
+`xhost` pre-step with a leading `-` so it is non-fatal on Wayland sessions.
 
 ## Known, deliberate deviations from kinto.py/xkeysnail
 

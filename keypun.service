@@ -5,9 +5,11 @@ After=graphical.target
 [Service]
 Type=simple
 KillMode=process
-# Root needs X access too, purely to read the focused window's WM_CLASS
-# (xproto GetProperty), the one thing this daemon asks of the X server.
-ExecStartPre=/usr/bin/xhost +SI:localuser:root
+# X11 sessions only: root needs X access to read the focused window's
+# WM_CLASS. On Wayland the KWin backend spawns an unprivileged helper as
+# the desktop user to talk to the session bus, so no X access is needed;
+# the leading '-' lets the failed xhost stay non-fatal there.
+ExecStartPre=-/usr/bin/xhost +SI:localuser:root
 ExecStart=/usr/local/bin/keypun -config /etc/keypun/keymap.toml -grab -watch
 Restart=on-failure
 RestartSec=3

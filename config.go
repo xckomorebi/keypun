@@ -48,12 +48,28 @@ type Layer struct {
 	Map     map[Combo]Action
 }
 
-func (l *Layer) matches(wmClass string) bool {
-	if l.Match != nil && !l.Match.MatchString(wmClass) {
-		return false
+// matches reports whether this layer applies to any of the focused window's
+// candidate class names. Match succeeds if any candidate matches; Exclude
+// rejects if any candidate matches.
+func (l *Layer) matches(classes ...string) bool {
+	if l.Match != nil {
+		matched := false
+		for _, c := range classes {
+			if l.Match.MatchString(c) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
 	}
-	if l.Exclude != nil && l.Exclude.MatchString(wmClass) {
-		return false
+	if l.Exclude != nil {
+		for _, c := range classes {
+			if l.Exclude.MatchString(c) {
+				return false
+			}
+		}
 	}
 	return true
 }

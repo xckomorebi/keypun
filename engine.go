@@ -28,8 +28,8 @@ type Engine struct {
 	layersMu sync.RWMutex
 	layers   []Layer
 
-	output *UinputDevice
-	x11    *X11
+	output  *UinputDevice
+	windows WindowClassSource
 
 	// physHeld mirrors xkeysnail's transform-side _pressed_modifier_keys:
 	// which physical modifiers are down, used only for matching the
@@ -55,11 +55,11 @@ type Engine struct {
 	Verbose bool
 }
 
-func NewEngine(cfg *Config, output *UinputDevice, x11 *X11) *Engine {
+func NewEngine(cfg *Config, output *UinputDevice, windows WindowClassSource) *Engine {
 	return &Engine{
 		layers:          cfg.Layers,
 		output:          output,
-		x11:             x11,
+		windows:         windows,
 		heldPassthrough: make(map[uint16]bool),
 	}
 }
@@ -136,7 +136,7 @@ func (e *Engine) SetLayers(layers []Layer) {
 }
 
 func (e *Engine) transformKey(code uint16, action int32) {
-	wmClass := e.x11.ActiveWindowClass()
+	classes := e.windows.ActiveWindowClasses()
 	combo := Combo{Mods: e.physHeld, Key: code}
 
 	e.layersMu.RLock()
@@ -145,7 +145,7 @@ func (e *Engine) transformKey(code uint16, action int32) {
 	var activeLayers []string
 	for i := range e.layers {
 		layer := &e.layers[i]
-		if !layer.matches(wmClass) {
+		if !layer.matches(classes...) {
 			continue
 		}
 		activeLayers = append(activeLayers, layer.Name)
@@ -154,14 +154,14 @@ func (e *Engine) transformKey(code uint16, action int32) {
 			continue
 		}
 		if e.Verbose {
-			log.Printf("WM_CLASS %q | layers=%s | %s -> matched %q", wmClass, strings.Join(activeLayers, ", "), comboString(combo), layer.Name)
+			log.Printf("window classes [%s] | layers=%s | %s -> matched %q", strings.Join(classes, ", "), strings.Join(activeLayers, ", "), comboString(combo), layer.Name)
 		}
 		e.executeAction(act, code, action)
 		return
 	}
 
 	if e.Verbose {
-		log.Printf("WM_CLASS %q | layers=%s | %s -> passthrough", wmClass, strings.Join(activeLayers, ", "), comboString(combo))
+		log.Printf("window classes [%s] | layers=%s | %s -> passthrough", strings.Join(classes, ", "), strings.Join(activeLayers, ", "), comboString(combo))
 	}
 	e.output.SendKeyAction(code, action)
 	e.heldPassthrough[code] = true

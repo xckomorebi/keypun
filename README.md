@@ -1,13 +1,14 @@
 # keypun
 
-A per-application conditional key remapper for Linux/X11, written in Go.
+A per-application conditional key remapper for Linux (X11 and KWin Wayland),
+written in Go.
 
 keypun replaces [xkeysnail](https://github.com/mooz/xkeysnail) (broken by
 an upstream `python-evdev` rename, and unmaintained). `keyd` was
 considered too, but it remaps at the kernel evdev layer with no knowledge
 of the focused window, so it can't express per-application overrides.
 keypun grabs keyboard input devices directly, looks up the focused
-window's `WM_CLASS`, and remaps according to which application is
+window's class/app_id, and remaps according to which application is
 focused — reproducing xkeysnail's exact per-app conditional semantics:
 layer priority by registration order, exact modifier+key combo matching,
 and synchronous-tap combo synthesis.
@@ -23,13 +24,27 @@ carries over.
 1. Enumerate `/dev/input/event*`, identify keyboard-ish devices (has
    `KEY_A`/`KEY_Z`/`KEY_SPACE`, no `BTN_MOUSE`), and exclusively grab
    them.
-2. On each keypress, ask the X server for the focused window's `WM_CLASS`
-   (pure-Go, no cgo, via `xgb`).
+2. On each keypress, ask for the focused window's class candidate(s):
+   - **KWin backend** (default on KDE Plasma, both Wayland and X11):
+     keypun loads a small KWin script that watches
+     `workspace.windowActivated` and reports the active window's
+     `resourceName` and `resourceClass` to keypun over the session
+     D-Bus. When keypun runs as root (the systemd unit does), it spawns
+     an unprivileged `--kwin-bridge` helper as the desktop user to own
+     that D-Bus name and talk to KWin, relaying updates over a pipe.
+   - **X11 backend** (`-window-backend=x11`): pure-Go (no cgo) `xgb`
+     connection that reads the focused window's `WM_CLASS`.
 3. Walk `keymap.toml`'s layers top to bottom; the first layer whose
-   `match`/`exclude` condition fits the WM_CLASS *and* defines this exact
-   combo wins.
+   `match`/`exclude` condition fits any class candidate *and* defines
+   this exact combo wins.
 4. Re-emit the result (remapped or passed through) via a synthesized
    `/dev/uinput` device.
+
+Wayland notes: the input path (evdev grab + uinput) is identical on X11
+and Wayland. Window tracking on Wayland is compositor-specific and
+currently implemented for KWin (Plasma 6); on other compositors
+`-window-backend=auto` falls back to X11, which can only see XWayland
+windows.
 
 See [CLAUDE.md](CLAUDE.md) for the engine internals (modifier
 reconciliation, the stuck-modifier cleanup cascade, etc.).
@@ -95,6 +110,7 @@ go run . -config keymap.toml -grab=false -verbose
 | `-verbose` | `false` | log WM_CLASS + matched layer per keypress |
 | `-grab` | `false` | exclusively grab matched keyboard devices |
 | `-watch` | `true` | watch `/dev/input` for hotplugged keyboards, and `-config` for edits (hot-reload) |
+| `-window-backend` | `auto` | focused-window source: `auto` (prefer KWin, fall back to X11), `kwin`, or `x11` |
 
 **`-grab=true` exclusively grabs real input devices.** A bug can lock you
 out of your own keyboard. Always sanity-check a config change ungrabbed

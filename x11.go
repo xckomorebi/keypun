@@ -26,13 +26,23 @@ func (x *X11) Close() {
 	x.conn.Close()
 }
 
-// ActiveWindowClass returns the focused window's WM_CLASS "class" part
+// ActiveWindowClasses returns the focused window's WM_CLASS "class" part as
+// a single candidate.
+func (x *X11) ActiveWindowClasses() []string {
+	cls := x.activeWindowClass()
+	if cls == "" {
+		return nil
+	}
+	return []string{cls}
+}
+
+// activeWindowClass returns the focused window's WM_CLASS "class" part
 // (the second, more general of WM_CLASS's two null-terminated strings),
 // walking up the window tree when a window lacks the property or is a
 // Java AWT/Swing focus-proxy shim - the same workaround xkeysnail's
 // get_active_window_wm_class / get_class_name apply. Returns "" if no
 // ancestor carries a usable WM_CLASS.
-func (x *X11) ActiveWindowClass() string {
+func (x *X11) activeWindowClass() string {
 	focus, err := xproto.GetInputFocus(x.conn).Reply()
 	if err != nil || focus == nil {
 		return ""

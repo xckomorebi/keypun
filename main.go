@@ -24,10 +24,22 @@ import (
 const keypunOutputDeviceName = "keypun virtual keyboard"
 
 func main() {
+	// Internal entrypoint for the unprivileged KWin helper spawned by
+	// NewKWinWayland when keypun runs as root. Checked before flag.Parse so
+	// it does not pollute --help.
+	if len(os.Args) > 1 && os.Args[1] == kwinBridgeArg {
+		if err := runKWinBridge(); err != nil {
+			log.Printf("kwin bridge: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	configPath := flag.String("config", "/etc/keypun/keymap.toml", "path to keymap.toml")
-	verbose := flag.Bool("verbose", false, "log WM_CLASS and matched layer per keypress")
+	verbose := flag.Bool("verbose", false, "log focused window classes and matched layer per keypress")
 	grab := flag.Bool("grab", false, "exclusively grab matched keyboard devices (dangerous: run ungrabbed first to sanity-check the ruleset)")
 	watch := flag.Bool("watch", true, "watch /dev/input for hotplugged keyboards, and the config file for edits")
+	windowBackend := flag.String("window-backend", "auto", "focused-window source: auto, kwin (KWin Wayland/X11), or x11")
 	flag.Parse()
 
 	cfg, err := LoadConfig(*configPath)
@@ -36,19 +48,19 @@ func main() {
 	}
 	log.Printf("loaded %d layers from %s", len(cfg.Layers), *configPath)
 
-	x11, err := NewX11()
-	if err != nil {
-		log.Fatalf("connect to X11 (is DISPLAY set and reachable?): %v", err)
-	}
-	defer x11.Close()
-
 	output, err := NewUinputDevice(keypunOutputDeviceName)
 	if err != nil {
 		log.Fatalf("create uinput device: %v", err)
 	}
 	defer output.Close()
 
-	engine := NewEngine(cfg, output, x11)
+	windows, err := openWindowSource(*windowBackend)
+	if err != nil {
+		log.Fatalf("window backend: %v", err)
+	}
+	defer windows.Close()
+
+	engine := NewEngine(cfg, output, windows)
 	engine.Verbose = *verbose
 
 	mgr := newDeviceManager(engine, output, *grab)
