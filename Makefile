@@ -8,8 +8,10 @@ SYSTEMD_DIR := /etc/systemd/system
 
 .PHONY: build test vet fmt fmt-check check clean run install uninstall
 
-build:
-	go build -o $(BINARY) .
+build: $(BINARY)
+
+$(BINARY): $(wildcard *.go) go.mod go.sum
+	go build -o $@ .
 
 test:
 	go test ./...
@@ -30,13 +32,13 @@ clean:
 
 # Foreground, ungrabbed sanity check - always run this after editing
 # keymap.toml, before ever passing -grab=true.
-run: build
+run: $(BINARY)
 	./$(BINARY) -config $(CONFIG) -grab=false -verbose
 
 # Installs the binary, config, and systemd unit, but does not enable the
 # service - review $(SYSCONF_DIR)/keymap.toml and read README.md's
 # deploy section before `systemctl enable --now keypun`.
-install: build
+install: $(BINARY)
 	install -Dm755 $(BINARY) $(PREFIX)/bin/$(BINARY)
 	install -Dm644 $(CONFIG) $(SYSCONF_DIR)/keymap.toml
 	install -Dm644 keypun.service $(SYSTEMD_DIR)/keypun.service
