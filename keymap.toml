@@ -43,7 +43,7 @@ chromes = [
 ]
 
 close_tab_as_hide = ["qq", "zoom", "apple-music-for-linux"]
-close_tab_as_quit = ["systemsettings", "discord", "discover", "elisa", "whatsdesk"]
+close_tab_as_quit = ["systemsettings", "discord", "discover", "elisa", "feishu"]
 
 ##############################################
 ### START OF FILE MANAGER GROUP OF KEYMAPS ###
@@ -212,21 +212,9 @@ match = "$close_tab_as_quit"
   [layer.map]
   "Super-W" = "Alt-F4"
 
-[[layer]]
-name = "kinto close window"
-match = "kinto-gui.py"
-  [layer.map]
-  "Super-W" = "Alt-F4"
-
 ################################################
 ### END OF SUPER-W BEHAVIOR GROUP OF KEYMAPS ###
 ################################################
-
-[[layer]]
-name = "vscode toggle opacity"
-match = "code"
-  [layer.map]
-  "Super-U" = { exec = ["picom-trans", "-tc"] }
 
 [[layer]]
 name = "Global"

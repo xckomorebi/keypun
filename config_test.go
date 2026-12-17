@@ -37,7 +37,7 @@ func mustCombo(t *testing.T, s string) Combo {
 
 func TestLoadKeymapParsesAllLayers(t *testing.T) {
 	cfg := mustLoadKeymap(t)
-	const want = 13
+	const want = 11
 	if len(cfg.Layers) != want {
 		t.Fatalf("got %d layers, want %d", len(cfg.Layers), want)
 	}
